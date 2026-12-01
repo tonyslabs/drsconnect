@@ -1,0 +1,25 @@
+<resources>
+    <style name="Theme.Drsconnect" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/drs_bg</item>
+        <item name="android:colorBackground">@color/drs_bg</item>
+        <item name="android:statusBarColor">@color/drs_bg</item>
+        <item name="android:navigationBarColor">@color/drs_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorPrimary">@color/drs_fg</item>
+        <item name="android:colorAccent">@color/drs_fg</item>
+        <item name="android:colorControlHighlight">@color/drs_ripple</item>
+        <item name="android:colorEdgeEffect">@color/drs_hairline</item>
+        <item name="android:textColorPrimary">@color/drs_fg</item>
+        <item name="android:textColorSecondary">@color/drs_fg_2</item>
+    </style>
+
+    <style name="Theme.Drsconnect.Translucent" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

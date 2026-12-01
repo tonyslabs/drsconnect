@@ -1,0 +1,37 @@
+<resources>
+    <!-- Fondo del icono adaptativo -->
+    <color name="ic_bg">#0A0A0C</color>
+
+    <!-- Esquema oscuro (principal) -->
+    <color name="drs_bg">#0A0A0C</color>
+    <color name="drs_fg">#F5F5F7</color>
+    <color name="drs_on_fg">#0A0A0C</color>
+    <color name="drs_fg_2">#A3F5F5F7</color>
+    <color name="drs_fg_3">#70F5F5F7</color>
+    <color name="drs_surface_1">#0DFFFFFF</color>
+    <color name="drs_surface_2">#17FFFFFF</color>
+    <color name="drs_surface_1_opaque">#161618</color>
+    <color name="drs_surface_2_opaque">#202022</color>
+    <color name="drs_hairline">#24FFFFFF</color>
+    <color name="drs_panel_glass">#B80A0A0C</color>
+    <color name="drs_track">#1AFFFFFF</color>
+    <color name="drs_ripple">#14F5F5F7</color>
+
+    <!-- Único acento: solo señal real (cámara en vivo, error, alerta). Nunca decorativo. -->
+    <color name="drs_accent">#F2242E</color>
+
+    <!-- Esquema claro (espejo monocromo) -->
+    <color name="drs_light_bg">#F5F5F7</color>
+    <color name="drs_light_fg">#0A0A0C</color>
+    <color name="drs_light_on_fg">#F5F5F7</color>
+    <color name="drs_light_fg_2">#A30A0A0C</color>
+    <color name="drs_light_fg_3">#700A0A0C</color>
+    <color name="drs_light_surface_1">#0D0A0A0C</color>
+    <color name="drs_light_surface_2">#170A0A0C</color>
+    <color name="drs_light_surface_1_opaque">#E9E9EC</color>
+    <color name="drs_light_surface_2_opaque">#E0E0E3</color>
+    <color name="drs_light_hairline">#240A0A0C</color>
+    <color name="drs_light_panel_glass">#B8F5F5F7</color>
+    <color name="drs_light_track">#1A0A0A0C</color>
+    <color name="drs_light_ripple">#140A0A0C</color>
+</resources>

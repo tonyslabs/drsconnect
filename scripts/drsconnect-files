@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+"""drsconnect · files: file manager for an Android phone (GTK3 + adb)."""
+import os
+import posixpath
+import subprocess
+import sys
+import tempfile
+import threading
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+
+from drsconnect_files import core  # noqa: E402
+from drsconnect_files.core import FilesError  # noqa: E402
+
+DEFAULT_DEST = os.path.expanduser("~/Downloads/drsconnect/phone")
+
+CSS = b"""
+* { font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace; font-size: 12px;
+    box-shadow: none; text-shadow: none; background-image: none; outline-width: 0; }
+window, .view, box, stack { background-color: #0A0A0C; color: #F5F5F7; }
+headerbar { background-color: #0A0A0C; border: none; border-bottom: 1px solid rgba(255,255,255,.10);
+    min-height: 44px; padding: 0 12px; }
+headerbar .title { color: #F5F5F7; font-weight: bold; }
+label.dim { color: rgba(245,245,247,.6); }
+label.alert { color: #F2242E; }
+button { background-color: #1C1C1F; color: #F5F5F7; border: 1px solid rgba(255,255,255,.10);
+    border-radius: 12px; padding: 5px 12px; min-height: 0; }
+button:hover { background-color: #141416; border-color: rgba(245,245,247,.6); }
+button:disabled { color: rgba(245,245,247,.3); }
+button.primary { background-color: #F5F5F7; color: #0A0A0C; }
+button.danger:hover { border-color: #F2242E; color: #F2242E; }
+entry { background-color: #141416; color: #F5F5F7; border: 1px solid rgba(255,255,255,.10);
+    border-radius: 12px; padding: 5px 10px; caret-color: #F5F5F7; }
+entry:focus { border-color: rgba(245,245,247,.6); }
+entry selection, treeview.view:selected, treeview.view:selected:focus {
+    background-color: #F5F5F7; color: #0A0A0C; }
+scrolledwindow { background-color: #141416; border: 1px solid rgba(255,255,255,.10); border-radius: 20px; }
+treeview.view { background-color: #141416; color: #F5F5F7; }
+treeview.view:hover { background-color: #1C1C1F; }
+treeview header button { background-color: #141416; border: none; border-radius: 0;
+    border-bottom: 1px solid rgba(255,255,255,.10); color: rgba(245,245,247,.6); }
+scrollbar, scrollbar slider, scrollbar trough { background-color: transparent; border: none; }
+scrollbar slider { background-color: rgba(245,245,247,.25); border-radius: 12px; min-width: 6px; min-height: 6px; }
+progressbar trough { background-color: #1C1C1F; border: none; border-radius: 12px; min-height: 6px; }
+progressbar progress { background-color: #F2242E; border-radius: 12px; min-height: 6px; border: none; }
+messagedialog, dialog, dialog .dialog-vbox { background-color: #141416; color: #F5F5F7; }
+.drop { border: 1px solid #F2242E; }
+"""
+
+
+def dim(label):
+    label.get_style_context().add_class("dim")
+    return label
+
+
+class App(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="drsconnect · files")
+        self.set_default_size(1000, 680)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.phone = None
+        self.cwd = core.ROOT
+        self.history = []   # "back" stack
+        self.busy = False
+        self.dest_dir = DEFAULT_DEST
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        title = Gtk.Label(label="drsconnect · files")
+        title.get_style_context().add_class("title")
+        hb.set_custom_title(title)
+        self.set_titlebar(hb)
+
+        self.stack = Gtk.Stack()
+        self.add(self.stack)
+        self.stack.add_named(self._build_offline(), "offline")
+        self.stack.add_named(self._build_files(), "files")
+
+        # drag and drop local files
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
+                           Gdk.DragAction.COPY)
+        self.connect("drag-data-received", self.on_drop)
+        self.connect("drag-motion", lambda *a: (self._drop_class(True), True)[1])
+        self.connect("drag-leave", lambda *a: self._drop_class(False))
+        self.connect("destroy", Gtk.main_quit)
+
+        self.connect_phone()
+
+    # ------------------------------------------------------------ UI
+    def _build_offline(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+        self.off_title = Gtk.Label(label="No phone")
+        self.off_title.get_style_context().add_class("alert")
+        self.off_msg = dim(Gtk.Label(label=""))
+        self.off_msg.set_line_wrap(True)
+        self.off_msg.set_max_width_chars(60)
+        self.off_msg.set_justify(Gtk.Justification.CENTER)
+        btn = Gtk.Button(label="Retry")
+        btn.get_style_context().add_class("primary")
+        btn.set_halign(Gtk.Align.CENTER)
+        btn.connect("clicked", lambda *_: self.connect_phone())
+        for w in (self.off_title, self.off_msg, btn):
+            box.pack_start(w, False, False, 0)
+        return box
+
+    def _build_files(self):
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        for s in ("top", "start", "end", "bottom"):
+            getattr(root, "set_margin_" + s)(16)
+
+        bar = Gtk.Box(spacing=8)
+        self.b_back = self._btn(bar, "◂ Back", self.go_back)
+        self.b_up = self._btn(bar, "▴ Up", self.go_up)
+        self.b_home = self._btn(bar, "⌂ Home", lambda *_: self.navigate(core.ROOT))
+        self.path_entry = Gtk.Entry()
+        self.path_entry.connect("activate", lambda e: self.navigate(e.get_text()))
+        bar.pack_start(self.path_entry, True, True, 0)
+        self._btn(bar, "⟳", lambda *_: self.refresh())
+        root.pack_start(bar, False, False, 0)
+
+        act = Gtk.Box(spacing=8)
+        self.b_down = self._btn(act, "↓ Download", self.on_download, "primary")
+        self.b_up_files = self._btn(act, "↑ Upload files", self.on_upload)
+        self.b_open = self._btn(act, "Open", self.on_open)
+        self.b_mkdir = self._btn(act, "+ Folder", self.on_mkdir)
+        self.b_ren = self._btn(act, "Rename", self.on_rename)
+        self.b_del = self._btn(act, "Delete", self.on_delete, "danger")
+        root.pack_start(act, False, False, 0)
+
+        self.store = Gtk.ListStore(str, str, str, bool)  # display name, size, date, is_dir
+        self.tree = Gtk.TreeView(model=self.store)
+        self.tree.set_headers_visible(True)
+        self.tree.get_selection().set_mode(Gtk.SelectionMode.MULTIPLE)
+        self.tree.connect("row-activated", self.on_row_activated)
+        self.tree.get_selection().connect("changed", lambda *_: self.update_buttons())
+        for i, (name, expand, align) in enumerate([("Name", True, 0.0), ("Size", False, 1.0),
+                                                   ("Modified", False, 0.0)]):
+            r = Gtk.CellRendererText()
+            r.set_property("xalign", align)
+            r.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
+            r.set_property("ypad", 4)
+            r.set_property("xpad", 8)
+            col = Gtk.TreeViewColumn(name, r, text=i)
+            col.set_expand(expand)
+            col.set_resizable(True)
+            self.tree.append_column(col)
+        sw = Gtk.ScrolledWindow()
+        sw.add(self.tree)
+        root.pack_start(sw, True, True, 0)
+
+        foot = Gtk.Box(spacing=12)
+        self.status = dim(Gtk.Label(label="", xalign=0))
+        self.status.set_ellipsize(Pango.EllipsizeMode.END)
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_valign(Gtk.Align.CENTER)
+        self.progress.set_size_request(220, -1)
+        foot.pack_start(self.status, True, True, 0)
+        foot.pack_end(self.progress, False, False, 0)
+        root.pack_start(foot, False, False, 0)
+        return root
+
+    def _btn(self, box, label, cb, cls=None):
+        b = Gtk.Button(label=label)
+        if cls:
+            b.get_style_context().add_class(cls)
+        b.connect("clicked", cb)
+        box.pack_start(b, False, False, 0)
+        return b
+
+    def _drop_class(self, on):
+        ctx = self.stack.get_style_context()
+        (ctx.add_class if on else ctx.remove_class)("drop")
+
+    def update_buttons(self):
+        n = self.tree.get_selection().count_selected_rows()
+        free = not self.busy
+        self.b_down.set_sensitive(free and n > 0)
+        self.b_del.set_sensitive(free and n > 0)
+        self.b_open.set_sensitive(free and n == 1)
+        self.b_ren.set_sensitive(free and n == 1)
+        self.b_up_files.set_sensitive(free)
+        self.b_mkdir.set_sensitive(free)
+        self.b_back.set_sensitive(free and bool(self.history))
+        self.b_up.set_sensitive(free and posixpath.normpath(self.cwd) != posixpath.normpath(core.ROOT))
+        self.b_home.set_sensitive(free)
+
+    def set_status(self, text, alert=False):
+        self.status.set_text(text)
+        ctx = self.status.get_style_context()
+        (ctx.add_class if alert else ctx.remove_class)("alert")
+
+    def error(self, msg):
+        self.set_status(msg, True)
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.ERROR,
+                              buttons=Gtk.ButtonsType.CLOSE, text="Error")
+        d.format_secondary_text(msg)
+        d.run()
+        d.destroy()
+
+    def confirm(self, text, detail=""):
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text=text)
+        if detail:
+            d.format_secondary_text(detail)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        d.add_button("OK", Gtk.ResponseType.OK)
+        r = d.run()
+        d.destroy()
+        return r == Gtk.ResponseType.OK
+
+    def ask_text(self, title, initial=""):
+        d = Gtk.Dialog(title=title, transient_for=self, modal=True)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        d.add_button("OK", Gtk.ResponseType.OK)
+        e = Gtk.Entry(text=initial)
+        e.set_activates_default(True)
+        d.set_default_response(Gtk.ResponseType.OK)
+        area = d.get_content_area()
+        area.set_spacing(8)
+        for s in ("top", "start", "end", "bottom"):
+            getattr(area, "set_margin_" + s)(12)
+        area.pack_start(Gtk.Label(label=title, xalign=0), False, False, 0)
+        area.pack_start(e, False, False, 0)
+        d.show_all()
+        r = d.run()
+        text = e.get_text()
+        d.destroy()
+        return text if r == Gtk.ResponseType.OK else None
+
+    # ------------------------------------------------------------ threads
+    def run_bg(self, fn, done, busy_text=None, pulse=True):
+        """Run fn in a thread; done(result, error) runs on the GTK thread."""
+        self.busy = True
+        self.update_buttons()
+        if busy_text:
+            self.set_status(busy_text)
+        self._pulsing = pulse
+        if pulse:
+            GLib.timeout_add(120, self._pulse)
+
+        def work():
+            res, err = None, None
+            try:
+                res = fn()
+            except FilesError as e:
+                err = str(e)
+            except Exception as e:  # noqa: BLE001
+                err = "Unexpected error: %s" % e
+            GLib.idle_add(finish, res, err)
+
+        def finish(res, err):
+            self._pulsing = False
+            self.progress.set_fraction(0)
+            self.busy = False
+            self.update_buttons()
+            done(res, err)
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _pulse(self):
+        if self._pulsing:
+            self.progress.pulse()
+        return self._pulsing
+
+    # ------------------------------------------------------------ connection
+    def connect_phone(self):
+        self.off_title.set_text("Looking for phone…")
+        self.off_msg.set_text("")
+        self.stack.set_visible_child_name("offline")
+
+        def done(serial, err):
+            if err:
+                self.off_title.set_text("No phone")
+                self.off_msg.set_text(err + "\nConnect the USB cable (or set DRSCONNECT_WIFI for ADB over TCP) and press Retry.")
+                return
+            self.phone = core.Phone(serial)
+            self.history = []
+            self.stack.set_visible_child_name("files")
+            self.navigate(core.ROOT, push=False)
+
+        self.run_bg(core.select_device, done, pulse=False)
+
+    # ------------------------------------------------------------ navigation
+    def navigate(self, path, push=True):
+        try:
+            path = core.sanitize_remote_path(path)
+        except FilesError as e:
+            self.set_status(str(e), True)
+            self.path_entry.set_text(self.cwd)
+            return
+        self._load(path, push)
+
+    def _load(self, path, push):
+        def done(res, err):
+            if err:
+                self.set_status(err, True)
+                self.path_entry.set_text(self.cwd)
+                if core.NOT_CONNECTED_MARK in err:
+                    self.off_title.set_text("No phone")
+                    self.off_msg.set_text(err + "\nPress Retry.")
+                    self.stack.set_visible_child_name("offline")
+                return
+            entries, truncated = res
+            if push and path != self.cwd:
+                self.history.append(self.cwd)
+            self.cwd = path
+            self.names = {e.name: e for e in entries}
+            self.store.clear()
+            for e in entries:
+                self.store.append([("▸ " if e.is_dir else "  ") + e.name,
+                                   "" if e.is_dir else core.human_size(e.size), e.mtime, e.is_dir])
+            self.path_entry.set_text(path)
+            msg = "%d items" % len(entries)
+            if truncated:
+                msg += " (listing limited to %d)" % core.MAX_ENTRIES
+            self.set_status(msg)
+            self.update_buttons()
+
+        self.run_bg(lambda: self.phone.list_dir(path), done, "Reading %s…" % path)
+
+    def refresh(self):
+        if self.phone:
+            self._load(self.cwd, False)
+
+    def go_back(self, *_):
+        if self.history:
+            self._load(self.history.pop(), False)
+
+    def go_up(self, *_):
+        self.navigate(core.parent_of(self.cwd))
+
+    def selected(self):
+        model, paths = self.tree.get_selection().get_selected_rows()
+        out = []
+        for p in paths:
+            disp, _s, _d, is_dir = model[p]
+            out.append((disp[2:], is_dir))
+        return out
+
+    def remote(self, name):
+        return posixpath.join(self.cwd, name)
+
+    def on_row_activated(self, tree, path, col):
+        disp, _s, _d, is_dir = self.store[path]
+        if is_dir:
+            self.navigate(self.remote(disp[2:]))
+        else:
+            self.on_open()
+
+    # ------------------------------------------------------------ operations
+    def on_download(self, *_):
+        sel = self.selected()
+        if not sel:
+            return
+        d = Gtk.FileChooserDialog(title="Destination folder", transient_for=self,
+                                  action=Gtk.FileChooserAction.SELECT_FOLDER)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        d.add_button("Download here", Gtk.ResponseType.OK)
+        os.makedirs(self.dest_dir, exist_ok=True)
+        d.set_current_folder(self.dest_dir)
+        r = d.run()
+        dest = d.get_filename()
+        d.destroy()
+        if r != Gtk.ResponseType.OK or not dest:
+            return
+        self.dest_dir = dest
+        clash = [n for n, _ in sel if os.path.exists(os.path.join(dest, n))]
+        if clash and not self.confirm("Already exist in the destination:", "\n".join(clash[:8]) + "\n\nOverwrite?"):
+            return
+        items = [self.remote(n) for n, _ in sel]
+        self._batch(items, lambda p: self.phone.pull(p, dest), "Downloading", "Downloaded to %s" % dest)
+
+    def on_upload(self, *_):
+        d = Gtk.FileChooserDialog(title="Choose files to upload", transient_for=self,
+                                  action=Gtk.FileChooserAction.OPEN)
+        d.set_select_multiple(True)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        d.add_button("Upload", Gtk.ResponseType.OK)
+        r = d.run()
+        files = d.get_filenames()
+        d.destroy()
+        if r == Gtk.ResponseType.OK and files:
+            self.upload(files)
+
+    def on_drop(self, widget, ctx, x, y, data, info, time):
+        self._drop_class(False)
+        if self.stack.get_visible_child_name() != "files":
+            return
+        text = data.get_data().decode("utf-8", "replace")
+        files = core.uris_to_paths(text)
+        if files and not self.busy:
+            self.upload(files)
+
+    def upload(self, files):
+        clash = [os.path.basename(f.rstrip("/")) for f in files
+                 if os.path.basename(f.rstrip("/")) in getattr(self, "names", {})]
+        if clash and not self.confirm("Already exist on the phone:", "\n".join(clash[:8]) + "\n\nOverwrite?"):
+            return
+        cwd = self.cwd
+        self._batch(files, lambda f: self.phone.push(f, cwd), "Uploading", "Uploaded to %s" % cwd, reload=True)
+
+    def _batch(self, items, op, verb, ok_msg, reload=False):
+        total = len(items)
+
+        def work():
+            for i, it in enumerate(items, 1):
+                GLib.idle_add(self.set_status, "%s %d/%d: %s" % (verb, i, total, os.path.basename(it.rstrip("/"))))
+                GLib.idle_add(self.progress.set_fraction, (i - 1) / total)
+                op(it)
+
+        def done(_r, err):
+            if err:
+                self.error(err)
+            else:
+                self.set_status(ok_msg)
+            if reload or err:
+                self.refresh()
+
+        self.run_bg(work, done, "%s…" % verb, pulse=False)
+
+    def on_open(self, *_):
+        sel = self.selected()
+        if len(sel) != 1 or sel[0][1]:
+            return
+        name = sel[0][0]
+        tmp = tempfile.mkdtemp(prefix="drsconnect-")
+
+        def done(_r, err):
+            if err:
+                return self.error(err)
+            self.set_status("Opened %s" % name)
+            subprocess.Popen(["xdg-open", os.path.join(tmp, name)], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+
+        self.run_bg(lambda: self.phone.pull(self.remote(name), tmp), done, "Downloading %s…" % name)
+
+    def on_mkdir(self, *_):
+        name = self.ask_text("New folder name")
+        if name is None:
+            return
+        try:
+            name = core.validate_name(name)
+        except FilesError as e:
+            return self.error(str(e))
+        self.run_bg(lambda: self.phone.mkdir(self.remote(name)),
+                    lambda r, err: (self.error(err) if err else None, self.refresh()), "Creating…")
+
+    def on_rename(self, *_):
+        sel = self.selected()
+        if len(sel) != 1:
+            return
+        old = sel[0][0]
+        new = self.ask_text("New name", old)
+        if new is None or new == old:
+            return
+        try:
+            new = core.validate_name(new)
+        except FilesError as e:
+            return self.error(str(e))
+        self.run_bg(lambda: self.phone.rename(self.remote(old), self.remote(new)),
+                    lambda r, err: (self.error(err) if err else None, self.refresh()), "Renaming…")
+
+    def on_delete(self, *_):
+        sel = self.selected()
+        if not sel:
+            return
+        names = [n for n, _ in sel]
+        if not self.confirm("Delete %d item(s) from the phone?" % len(names),
+                            "\n".join(names[:10]) + ("\n…" if len(names) > 10 else "") +
+                            "\n\nThis cannot be undone."):
+            return
+        items = [self.remote(n) for n in names]
+        self._batch(items, self.phone.delete, "Deleting", "Deleted", reload=True)
+
+
+def main():
+    prov = Gtk.CssProvider()
+    prov.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    win = App()
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,43 @@
+;; drsconnect — example Eww widget (standalone window).
+;; Include it from your eww.yuck:   (include "drsconnect.yuck")
+;; and open it with:                eww open drsconnect_win
+;; Adjust the styling in drsconnect.scss to match your setup.
+;; Needs `drsconnect-eww` (this folder) on PATH or at the path below.
+
+(defpoll drsconnect_rows   :interval "5s" :initial "(box)"  "drsconnect-eww --rows")
+(defpoll drsconnect_cam    :interval "5s" :initial "false"  "drsconnect-eww --cam")
+(defpoll drsconnect_screen :interval "5s" :initial "false"  "drsconnect-eww --screen")
+(defpoll drsconnect_ring   :interval "3s" :initial "false"  "drsconnect-eww --ring")
+
+(defwidget drsconnect_row [name online sub]
+  (box :class "dc-row" :space-evenly false :spacing 8
+    (label :class {online == "1" ? "dc-dot on" : "dc-dot"} :text {online == "1" ? "●" : "○"})
+    (box :orientation "v" :space-evenly false :hexpand true
+      (label :class "dc-name" :halign "start" :text name)
+      (label :class "dc-sub" :halign "start" :text sub))))
+
+(defwidget drsconnect_panel []
+  (box :class "dc-panel" :orientation "v" :space-evenly false :spacing 8
+    (label :class "dc-title" :halign "start" :text "DRSCONNECT")
+    (literal :content drsconnect_rows)
+    (box :spacing 8
+      (button :class {drsconnect_cam == "true" ? "dc-btn on" : "dc-btn"}
+              :onclick "drsconnect-eww --cam-toggle; eww update drsconnect_cam=$(drsconnect-eww --cam)"
+              {drsconnect_cam == "true" ? "Camera: off" : "Camera: on"})
+      (button :class "dc-btn" :onclick "drsconnect-eww --pair" "Pairing code"))
+    (box :spacing 8
+      (button :class {drsconnect_screen == "true" ? "dc-btn on" : "dc-btn"}
+              :onclick "drsconnect-eww --screen-toggle; eww update drsconnect_screen=$(drsconnect-eww --screen)"
+              {drsconnect_screen == "true" ? "Screen: close" : "Phone screen"})
+      (button :class {drsconnect_ring == "true" ? "dc-btn on" : "dc-btn"}
+              :onclick "drsconnect-eww --ring-toggle; eww update drsconnect_ring=$(drsconnect-eww --ring)"
+              {drsconnect_ring == "true" ? "Stop ringing" : "Ring phone"}))
+    (box :spacing 8
+      (button :class "dc-btn" :onclick "setsid -f drsconnect-eww --send >/dev/null 2>&1" "Send file")
+      (button :class "dc-btn" :onclick "drsconnect-eww --files" "Phone files"))))
+
+(defwindow drsconnect_win
+  :monitor 0
+  :geometry (geometry :x "20px" :y "20px" :width "360px" :anchor "top right")
+  :stacking "fg" :exclusive false :focusable false
+  (drsconnect_panel))

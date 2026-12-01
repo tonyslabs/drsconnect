@@ -1,0 +1,11 @@
+// Minimal dark style for drsconnect.yuck — replace with your own theme tokens.
+.dc-panel { background-color: #0a0a0c; color: #f5f5f7; border: 1px solid rgba(255,255,255,.1); border-radius: 20px; padding: 16px; font-family: "JetBrains Mono", monospace; }
+.dc-title { font-size: 10px; font-weight: 700; color: rgba(245,245,247,.34); }
+.dc-row { padding: 6px 4px; }
+.dc-dot { color: rgba(245,245,247,.34); font-size: 9px; }
+.dc-dot.on { color: #f5f5f7; }
+.dc-name { font-size: 12px; font-weight: 500; }
+.dc-sub { font-size: 11px; color: rgba(245,245,247,.6); }
+.dc-btn { background-color: #141416; color: #f5f5f7; border: 1px solid rgba(255,255,255,.1); border-radius: 999px; padding: 6px 12px; min-height: 28px; }
+.dc-btn:hover { background-color: #1c1c1f; }
+.dc-btn.on { background-color: #f5f5f7; color: #0a0a0c; }

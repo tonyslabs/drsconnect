@@ -1,0 +1,22 @@
+[Unit]
+Description=drsconnect agent (phone <-> desktop over Tailscale)
+Documentation=https://github.com/tonyslabs/drsconnect
+After=graphical-session.target
+# If Tailscale has no IP yet the agent exits and systemd retries without limit.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/drsconnectd run
+# xdotool / xclip / notify-send need the graphical session (do not use PrivateTmp: it would break the X11 socket).
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+# AF_NETLINK is required: Go lists network interfaces to find tailscale0.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryMax=256M
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,351 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Configuration: environment variables win over ~/.config/drsconnect/phone.conf (KEY=VALUE lines,
+# "#" comments; parsed by hand, never sourced). Keys:
+#   DRSCONNECT_ADB, DRSCONNECT_SCRCPY, DRSCONNECT_SERIAL, DRSCONNECT_WIFI, DRSCONNECT_SCREEN_MARGIN_TOP
+# Legacy aliases: DRSCONNECT_CAM_SERIAL, DRSCONNECT_CAM_WIFI.
+CONFIG_FILE=${DRSCONNECT_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/drsconnect/phone.conf}
+
+load_config() {
+    local line key val k
+    local -A preset=()
+    local -a keys=(DRSCONNECT_ADB DRSCONNECT_SCRCPY DRSCONNECT_SERIAL DRSCONNECT_WIFI
+                   DRSCONNECT_CAM_SERIAL DRSCONNECT_CAM_WIFI DRSCONNECT_SCREEN_MARGIN_TOP)
+    for k in "${keys[@]}"; do [[ -n ${!k:-} ]] && preset[$k]=1; done
+    [[ -r $CONFIG_FILE ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        line=${line#"${line%%[![:space:]]*}"}
+        [[ -z $line || $line == \#* ]] && continue
+        [[ $line =~ ^([A-Z0-9_]+)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+        key=${BASH_REMATCH[1]}; val=${BASH_REMATCH[2]}
+        val=${val%"${val##*[![:space:]]}"}
+        if [[ $val =~ ^\"(.*)\"$ || $val =~ ^\'(.*)\'$ ]]; then val=${BASH_REMATCH[1]}; fi
+        case $key in
+            DRSCONNECT_ADB|DRSCONNECT_SCRCPY|DRSCONNECT_SCREEN_MARGIN_TOP) ;;
+            DRSCONNECT_SERIAL|DRSCONNECT_CAM_SERIAL|DRSCONNECT_WIFI|DRSCONNECT_CAM_WIFI) ;;
+            *) continue ;;
+        esac
+        [[ -n ${preset[$key]:-} ]] && continue
+        # An environment alias beats the same setting coming from the file.
+        case $key in
+            DRSCONNECT_SERIAL) [[ -n ${preset[DRSCONNECT_CAM_SERIAL]:-} ]] && continue ;;
+            DRSCONNECT_WIFI) [[ -n ${preset[DRSCONNECT_CAM_WIFI]:-} ]] && continue ;;
+        esac
+        printf -v "$key" '%s' "$val"
+    done < "$CONFIG_FILE"
+}
+load_config
+
+SERIAL=${DRSCONNECT_SERIAL:-${DRSCONNECT_CAM_SERIAL:-}}
+WIFI_SERIAL=${DRSCONNECT_WIFI:-${DRSCONNECT_CAM_WIFI:-}}
+MARGIN_TOP=${DRSCONNECT_SCREEN_MARGIN_TOP:-48}
+ADB=${DRSCONNECT_ADB:-$(command -v adb || true)}
+SCRCPY=${DRSCONNECT_SCRCPY:-$(command -v scrcpy || true)}
+PID_FILE=${XDG_RUNTIME_DIR:-/tmp}/drsconnect-cam.pid
+LOG_FILE=${XDG_STATE_HOME:-$HOME/.local/state}/drsconnect/cam.log
+
+
+usage() {
+    cat <<'HELP'
+Usage: drsconnect-cam {doctor|list|start|stop|status|preview|screen|screen-stop|screen-status|--help}
+
+  doctor   Check dependencies, configuration and the device.
+  list     List the phone cameras and their available sizes.
+  start    Start the virtual camera (needs the v4l2loopback kernel module).
+           Options: --facing back|front --size WIDTHxHEIGHT --fps FPS
+                    --bitrate RATE --serial SERIAL
+  stop     Stop the virtual camera.
+  status   Show the virtual camera status.
+  preview  Open a preview with ffplay.
+  screen   Mirror the phone screen in a window on this computer, with mouse/keyboard control.
+           Options: --serial SERIAL --max-size PX --bitrate RATE --no-audio
+  screen-stop / screen-status   Close the window / tell whether it is open.
+
+Configuration (environment variables win over ~/.config/drsconnect/phone.conf, KEY=VALUE lines):
+  DRSCONNECT_ADB               adb binary (default: adb found in PATH)
+  DRSCONNECT_SCRCPY            scrcpy binary (default: scrcpy found in PATH)
+  DRSCONNECT_SERIAL            USB serial of the phone; if unset and exactly one authorized
+                               ADB device exists, that one is used
+  DRSCONNECT_WIFI              ADB over TCP, host:port (e.g. 100.64.0.1:5555); if unset, no
+                               wireless connection is attempted
+  DRSCONNECT_SCREEN_MARGIN_TOP pixels reserved for a top bar in 'screen' (default 48)
+Legacy aliases: DRSCONNECT_CAM_SERIAL, DRSCONNECT_CAM_WIFI.
+HELP
+}
+
+find_video() {
+    local name
+    for name in /sys/class/video4linux/*/name; do
+        [[ -r $name ]] || continue
+        if [[ $(<"$name") == drsconnect-camera ]]; then
+            name=${name%/name}
+            printf '/dev/%s\n' "${name##*/}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+running() {
+    local pid arg first=1
+    [[ -r $PID_FILE ]] || return 1
+    IFS= read -r pid < "$PID_FILE" || return 1
+    [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] || return 1
+    while IFS= read -r -d '' arg; do
+        if (( first )); then
+            [[ $arg == "$SCRCPY" || ${arg##*/} == scrcpy ]] || return 1
+            first=0
+        fi
+    done < "/proc/$pid/cmdline"
+    (( ! first )) || return 1
+    RUNNING_PID=$pid
+}
+
+require_adb() {
+    [[ -n $ADB ]] && command -v "$ADB" >/dev/null 2>&1 && return 0
+    printf 'Error: adb not found. Install it (e.g. "sudo apt install adb") or set DRSCONNECT_ADB.\n' >&2
+    return 1
+}
+
+require_scrcpy() {
+    [[ -n $SCRCPY ]] && command -v "$SCRCPY" >/dev/null 2>&1 && return 0
+    printf 'Error: scrcpy not found. Install it (e.g. "sudo apt install scrcpy", or see https://github.com/Genymobile/scrcpy) or set DRSCONNECT_SCRCPY.\n' >&2
+    return 1
+}
+
+# Select the phone. Sets DEVICE_SERIAL. $1 = serial given on the command line (optional).
+select_device() {
+    local cli=${1:-} requested devices serial state
+    local -a authorized=()
+    requested=${cli:-$SERIAL}
+    require_adb
+    list_authorized() {
+        authorized=()
+        devices=$("$ADB" devices) || { printf 'Error: could not query adb.\n' >&2; return 1; }
+        while IFS=$'\t' read -r serial state _; do
+            [[ $state == device ]] && authorized+=("$serial")
+        done <<< "$(tail -n +2 <<< "$devices")"
+        return 0
+    }
+    has_serial() { local s; for s in "${authorized[@]}"; do [[ $s == "$1" ]] && return 0; done; return 1; }
+    list_authorized || return 1
+    if [[ -n $requested ]]; then
+        if ! has_serial "$requested" && [[ -z $cli && -n $WIFI_SERIAL ]]; then
+            timeout 6 "$ADB" connect "$WIFI_SERIAL" >/dev/null 2>&1 || true
+            list_authorized || return 1
+            has_serial "$requested" || { has_serial "$WIFI_SERIAL" && requested=$WIFI_SERIAL; }
+        fi
+        has_serial "$requested" || { printf 'Error: device %s is not connected or not authorized.\n' "$requested" >&2; return 1; }
+    else
+        if (( ${#authorized[@]} == 0 )) && [[ -n $WIFI_SERIAL ]]; then
+            timeout 6 "$ADB" connect "$WIFI_SERIAL" >/dev/null 2>&1 || true
+            list_authorized || return 1
+        fi
+        if (( ${#authorized[@]} == 0 )); then
+            printf 'Error: no authorized Android device found. Connect the phone by USB with USB debugging enabled.\n' >&2; return 1
+        elif (( ${#authorized[@]} > 1 )); then
+            printf 'Error: several Android devices are connected (%s). Set DRSCONNECT_SERIAL (or pass --serial) to choose one.\n' "${authorized[*]}" >&2; return 1
+        fi
+        requested=${authorized[0]}
+    fi
+    DEVICE_SERIAL=$requested
+}
+
+doctor() {
+    local devices video module=0
+    if [[ -r $CONFIG_FILE ]]; then printf 'ok: config file %s\n' "$CONFIG_FILE"; else printf 'info: no config file (%s); using environment/defaults\n' "$CONFIG_FILE"; fi
+    if [[ -n $ADB ]] && command -v "$ADB" >/dev/null 2>&1; then printf 'ok: adb (%s)\n' "$ADB"; else printf 'missing: adb (install it or set DRSCONNECT_ADB)\n'; fi
+    if [[ -n $SCRCPY ]] && command -v "$SCRCPY" >/dev/null 2>&1; then printf 'ok: scrcpy (%s)\n' "$SCRCPY"; else printf 'missing: scrcpy (install it or set DRSCONNECT_SCRCPY)\n'; fi
+    if [[ -n $ADB ]] && devices=$("$ADB" devices 2>/dev/null) && \
+        printf '%s\n' "$devices" | awk 'NR > 1 && $2 == "device" { found=1 } END { exit !found }'; then
+        printf 'ok: authorized Android device\n'
+    else
+        printf 'missing: authorized Android device\n'
+    fi
+    if command -v lsmod >/dev/null 2>&1 && lsmod | awk '$1 == "v4l2loopback" { found=1 } END { exit !found }'; then
+        module=1
+        printf 'ok: v4l2loopback module loaded\n'
+    else
+        printf 'missing: v4l2loopback module loaded\n'
+    fi
+    if video=$(find_video); then printf 'ok: drsconnect-camera device (%s)\n' "$video"; else printf 'missing: drsconnect-camera device\n'; fi
+    if (( ! module )); then
+        printf '%s\n' 'sudo apt install v4l2loopback-dkms v4l-utils linux-headers-$(uname -r)' 'sudo modprobe v4l2loopback devices=1 exclusive_caps=1 card_label=drsconnect-camera video_nr=10'
+    fi
+}
+
+start() {
+    local facing=back size=1280x720 fps=30 bitrate=6M serial= video help playback pid
+    while (($#)); do
+        case $1 in
+            --facing|--size|--fps|--bitrate|--serial)
+                (($# >= 2)) || { printf 'Error: missing value for %s.\n' "$1" >&2; return 1; }
+                case $1 in
+                    --facing) facing=$2 ;; --size) size=$2 ;; --fps) fps=$2 ;;
+                    --bitrate) bitrate=$2 ;; --serial) serial=$2 ;;
+                esac
+                shift 2 ;;
+            --help) usage; return 0 ;;
+            *) printf 'Error: unknown option: %s\n' "$1" >&2; return 1 ;;
+        esac
+    done
+    if running; then printf 'The camera is already running (PID %s).\n' "$RUNNING_PID"; return 0; fi
+    [[ $facing == back || $facing == front ]] || { printf 'Error: --facing must be back or front.\n' >&2; return 1; }
+    [[ $size =~ ^[0-9]+x[0-9]+$ && $fps =~ ^[0-9]+$ && $fps != 0 && $bitrate =~ ^[0-9]+[KkMm]?$ ]] || { printf 'Error: invalid size, fps or bitrate.\n' >&2; return 1; }
+    require_scrcpy
+    video=$(find_video) || { printf 'Error: drsconnect-camera device not found (is v4l2loopback loaded? see "doctor").\n' >&2; return 1; }
+    select_device "$serial"
+    help=$("$SCRCPY" --help)
+    # --no-window: no window (with --no-playback scrcpy leaves a small window with the Android icon).
+    if [[ $help == *--no-window* ]]; then playback=--no-window
+    elif [[ $help == *--no-playback* ]]; then playback=--no-playback
+    elif [[ $help == *--no-video-playback* ]]; then playback=--no-video-playback
+    else printf 'Error: this scrcpy cannot disable video playback.\n' >&2; return 1
+    fi
+    mkdir -p "${LOG_FILE%/*}"
+    "$SCRCPY" --serial "$DEVICE_SERIAL" --video-source=camera "--camera-facing=$facing" \
+        "--camera-size=$size" "--camera-fps=$fps" --video-codec=h264 \
+        "--video-bit-rate=$bitrate" --no-audio "$playback" "--v4l2-sink=$video" >> "$LOG_FILE" 2>&1 &
+    pid=$!
+    printf '%s\n' "$pid" > "$PID_FILE"
+    printf 'Camera started on %s (PID %s); log: %s\n' "$video" "$pid" "$LOG_FILE"
+}
+
+SCREEN_PID_FILE=${XDG_RUNTIME_DIR:-/tmp}/drsconnect-screen.pid
+screen_running() {
+    local pid
+    [[ -r $SCREEN_PID_FILE ]] && pid=$(<"$SCREEN_PID_FILE") && [[ $pid =~ ^[0-9]+$ ]] \
+        && [[ -r /proc/$pid/cmdline ]] && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- '--window-title=drsconnect' \
+        && SCREEN_PID=$pid
+}
+
+# True only when bspwm is actually the running window manager.
+is_bspwm() {
+    command -v bspc >/dev/null 2>&1 || return 1
+    [[ -n ${BSPWM_SOCKET:-} ]] || pgrep -x bspwm >/dev/null 2>&1
+}
+
+# Primary screen geometry -> SCR_W SCR_H SCR_X SCR_Y (falls back to xdotool, then 1920x1080).
+screen_geometry() {
+    local g=
+    if command -v xrandr >/dev/null 2>&1; then
+        g=$(xrandr --current 2>/dev/null | awk '
+            / connected primary / { for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) { print $i; exit } }
+            / connected / && !first { for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) { first=$i } }
+            END { if (first) print "FIRST " first }' | awk 'NR==1 && $1 != "FIRST" { print; exit } $1 == "FIRST" { print $2; exit }')
+    fi
+    if [[ $g =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]]; then
+        SCR_W=${BASH_REMATCH[1]} SCR_H=${BASH_REMATCH[2]} SCR_X=${BASH_REMATCH[3]} SCR_Y=${BASH_REMATCH[4]}
+        return 0
+    fi
+    if command -v xdotool >/dev/null 2>&1; then
+        g=$(xdotool getdisplaygeometry 2>/dev/null || true)
+        if [[ $g =~ ^([0-9]+)[[:space:]]+([0-9]+)$ ]]; then
+            SCR_W=${BASH_REMATCH[1]} SCR_H=${BASH_REMATCH[2]} SCR_X=0 SCR_Y=0
+            return 0
+        fi
+    fi
+    SCR_W=1920 SCR_H=1080 SCR_X=0 SCR_Y=0
+}
+
+screen_start() {
+    local serial= maxsize= bitrate=8M audio= size w h usable top
+    while (($#)); do
+        case $1 in
+            --serial) serial=${2:?missing value}; shift 2 ;;
+            --max-size) maxsize=${2:?missing value}; shift 2 ;;
+            --bitrate) bitrate=${2:?missing value}; shift 2 ;;
+            --no-audio) audio=--no-audio; shift ;;
+            *) printf 'Error: unknown option: %s\n' "$1" >&2; return 1 ;;
+        esac
+    done
+    if screen_running; then printf 'The screen window is already open (PID %s).\n' "$SCREEN_PID"; return 0; fi
+    require_scrcpy; select_device "$serial"
+    mkdir -p "${LOG_FILE%/*}"
+    top=$MARGIN_TOP; [[ $top =~ ^[0-9]+$ ]] || top=48
+    screen_geometry
+    usable=$(( SCR_H - top ))
+    (( usable > 200 )) || usable=$SCR_H
+    if [[ -z $maxsize ]]; then maxsize=$(( usable < 1100 ? usable : 1100 )); fi
+    [[ $maxsize =~ ^[0-9]+$ && $maxsize -gt 0 ]] || { printf 'Error: invalid --max-size.\n' >&2; return 1; }
+    # Window with the exact phone aspect ratio (no bars): long side = max-size.
+    # It is fixed BEFORE the window exists (scrcpy flags, plus a one-shot rule on bspwm) so it
+    # appears at its final size with no flicker or re-layout.
+    size=$("$ADB" -s "$DEVICE_SERIAL" shell wm size 2>/dev/null | tr -d '\r' | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -1)
+    local geom=() x=$(( SCR_X + 80 )) y bspwm=0
+    is_bspwm && bspwm=1
+    if [[ -n $size ]]; then
+        read -r w h <<< "$size"
+        if (( w > h )); then h=$(( h * maxsize / w )); w=$maxsize; else w=$(( w * maxsize / h )); h=$maxsize; fi
+        w=$(( w / 2 * 2 )); h=$(( h / 2 * 2 ))
+        (( h <= usable )) || { w=$(( w * usable / h / 2 * 2 )); h=$(( usable / 2 * 2 )); }
+        y=$(( SCR_Y + top + (usable - h) / 2 ))
+        if (( bspwm )); then
+            geom=("--window-x=$x" "--window-y=$y" "--window-width=$w" "--window-height=$h")
+            # bspwm repositions and resizes (rule *:*:* center=on): the window is born hidden and shown once fitted.
+            bspc rule -a scrcpy -o hidden=on 2>/dev/null || true
+        else
+            geom=("--window-width=$w" "--window-height=$h")
+        fi
+    fi
+    # Full control by default; the clipboard is synced both ways.
+    setsid "$SCRCPY" --serial "$DEVICE_SERIAL" "--window-title=drsconnect · screen" --stay-awake \
+        "--max-size=$maxsize" "--video-bit-rate=$bitrate" "${geom[@]}" ${audio:+$audio} >> "${LOG_FILE%/*}/screen.log" 2>&1 &
+    local spid=$!
+    printf '%s\n' "$spid" > "$SCREEN_PID_FILE"
+    if (( bspwm )) && [[ -n ${w:-} ]] && command -v xdotool >/dev/null 2>&1; then
+        ( for _ in $(seq 1 60); do
+              id=$(xdotool search --pid "$spid" --name 'drsconnect' 2>/dev/null | head -1 || true)
+              if [[ -n $id ]]; then
+                  sleep 1.5   # let the first frame and scrcpy's own re-layout pass
+                  xdotool windowsize "$id" "$w" "$h" || true; xdotool windowmove "$id" "$x" "$y" || true
+                  bspc node "$id" -g hidden=off 2>/dev/null || true
+                  break
+              fi
+              sleep 0.2
+          done ) >/dev/null 2>&1 &
+    fi
+    printf 'Screen window opened (PID %s); log: %s\n' "$spid" "${LOG_FILE%/*}/screen.log"
+}
+
+case ${1:---help} in
+    screen) shift; screen_start "$@" ;;
+    screen-stop)
+        if screen_running; then kill "$SCREEN_PID"; printf 'Screen window closed.\n'; else printf 'The screen window is already closed.\n'; fi
+        rm -f -- "$SCREEN_PID_FILE" ;;
+    screen-status) if screen_running; then printf 'on pid=%s\n' "$SCREEN_PID"; else printf 'off\n'; exit 3; fi ;;
+    --help|-h) usage ;;
+    doctor) [[ $# == 1 ]] || { printf 'Error: doctor takes no arguments.\n' >&2; exit 1; }; doctor ;;
+    list)
+        [[ $# == 1 ]] || { printf 'Error: list takes no arguments.\n' >&2; exit 1; }
+        require_scrcpy; select_device ''
+        "$SCRCPY" --serial "$DEVICE_SERIAL" --list-cameras
+        "$SCRCPY" --serial "$DEVICE_SERIAL" --list-camera-sizes ;;
+    start) shift; start "$@" ;;
+    stop)
+        [[ $# == 1 ]] || { printf 'Error: stop takes no arguments.\n' >&2; exit 1; }
+        if running; then kill "$RUNNING_PID"; printf 'Camera stopped.\n'; else printf 'The camera is already stopped.\n'; fi
+        rm -f -- "$PID_FILE" ;;
+    status)
+        [[ $# == 1 ]] || { printf 'Error: status takes no arguments.\n' >&2; exit 1; }
+        if running; then
+            video='unknown'; size='unknown'; fps='unknown'
+            while IFS= read -r -d '' arg; do
+                case $arg in --v4l2-sink=*) video=${arg#*=} ;; --camera-size=*) size=${arg#*=} ;; --camera-fps=*) fps=${arg#*=} ;; esac
+            done < "/proc/$RUNNING_PID/cmdline"
+            elapsed=$(ps -o etime= -p "$RUNNING_PID" | tr -d ' ')
+            printf 'on device=%s size=%s fps=%s uptime=%s\n' "$video" "$size" "$fps" "${elapsed:-unknown}"
+        else
+            video=$(find_video) || video='unavailable'
+            printf 'off device=%s size=unknown fps=unknown\n' "$video"
+            exit 3
+        fi ;;
+    preview)
+        [[ $# == 1 ]] || { printf 'Error: preview takes no arguments.\n' >&2; exit 1; }
+        video=$(find_video) || { printf 'Error: drsconnect-camera device not found.\n' >&2; exit 1; }
+        command -v ffplay >/dev/null 2>&1 || { printf 'Error: ffplay not found (install ffmpeg).\n' >&2; exit 1; }
+        exec ffplay -loglevel error -f video4linux2 -i "$video" ;;
+    *) printf 'Error: unknown command: %s\n' "$1" >&2; usage >&2; exit 1 ;;
+esac

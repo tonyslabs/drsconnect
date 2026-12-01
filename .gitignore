@@ -1,0 +1,19 @@
+# build outputs
+/bin/
+*.apk
+*.aab
+*.keystore
+*.jks
+local.properties
+.gradle/
+build/
+.idea/
+.kotlin/
+__pycache__/
+*.pyc
+# local config and secrets
+*.env
+.env*
+devices.json
+config.local.toml
+phone.conf
