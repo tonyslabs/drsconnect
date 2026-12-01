@@ -1,32 +1,34 @@
 # drsconnect
 
-**drsconnect** connects your Android phone and Linux desktop over [Tailscale](https://tailscale.com): share clipboards and files in both directions, mirror Android notifications, control your computer's cursor and keyboard from the phone, ring a misplaced phone, and use your phone's camera or screen over ADB.
+**Español** · [English](README.en.md)
 
-It consists of a small Go daemon (`drsconnectd`), a native Kotlin/Jetpack Compose Android app (`dev.drs.connect`), and optional desktop helper scripts (`drsconnect-cam` and `drsconnect-files`).
+**drsconnect** conecta tu teléfono Android y tu escritorio Linux a través de [Tailscale](https://tailscale.com): comparte el portapapeles y archivos en ambas direcciones, refleja las notificaciones de Android, controla el cursor y el teclado de tu computadora desde el teléfono, haz sonar un teléfono extraviado y usa la cámara o la pantalla de tu teléfono mediante ADB.
 
-## Features
+Consta de un pequeño demonio en Go (`drsconnectd`), una aplicación nativa para Android en Kotlin/Jetpack Compose (`dev.drs.connect`) y scripts auxiliares opcionales para el escritorio (`drsconnect-cam` y `drsconnect-files`).
 
-- **Clipboard push** — Send your phone's clipboard to your Linux X11 clipboard (`clipboard` and `primary` selections) in one tap from an Android Quick Settings tile.
-- **Bidirectional file transfer** — Share files from any Android app straight to `~/Downloads/drsconnect/`, send files from your Linux terminal to `Download/drsconnect/` on the phone (`drsconnectd send`), or browse the phone's storage with an optional GTK3/ADB file manager (`drsconnect-files`).
-- **Notification mirroring** — Forward Android notifications to your Linux desktop via `notify-send`, keep dismissals in sync, and mute noisy apps per package name.
-- **Remote touchpad & keyboard** — Control the mouse cursor with single-finger movement, tap-to-click, double-tap drag, two-finger right-click, and two-finger scroll. Send navigation keys, `F1`–`F12`, common shortcuts, media/brightness controls, or typed text.
-- **Find my phone (ring)** — Trigger a full-volume alarm on your phone from your computer (`drsconnectd ring`), even when the phone is on silent or vibrate.
-- **Phone webcam & screen mirroring** — Expose your phone's front or back camera as a Linux V4L2 webcam (`drsconnect-camera`) for video calls, or open an interactive window with your phone's screen (`drsconnect-cam`).
-- **Device & battery status** — Check online state and battery level from the CLI (`drsconnectd devices`), with an optional [Eww](https://github.com/elkowar/eww) bar/panel example in [`contrib/eww/`](contrib/eww/README.md).
+## Características
 
-## Screenshots
+- **Envío de portapapeles** — Envía el portapapeles de tu teléfono al portapapeles X11 de Linux (selecciones `clipboard` y `primary`) con un solo toque desde un mosaico de Configuración rápida de Android.
+- **Transferencia bidireccional de archivos** — Comparte archivos desde cualquier aplicación de Android directamente a `~/Downloads/drsconnect/`, envía archivos desde tu terminal de Linux a `Download/drsconnect/` en el teléfono (`drsconnectd send`) o explora el almacenamiento del teléfono con un gestor de archivos opcional en GTK3/ADB (`drsconnect-files`).
+- **Espejo de notificaciones** — Reenvía las notificaciones de Android a tu escritorio Linux mediante `notify-send`, mantén sincronizados los descartes y silencia aplicaciones ruidosas por nombre de paquete.
+- **Touchpad y teclado remotos** — Controla el cursor del ratón con movimiento de un dedo, toque para clic, doble toque para arrastrar, clic derecho con dos dedos y desplazamiento con dos dedos. Envía teclas de navegación, `F1`–`F12`, atajos comunes, controles multimedia y de brillo, o texto escrito.
+- **Encontrar mi teléfono (hacer sonar)** — Activa una alarma a máximo volumen en tu teléfono desde tu computadora (`drsconnectd ring`), incluso cuando el teléfono esté en silencio o en vibración.
+- **Cámara web y espejo de pantalla del teléfono** — Expón la cámara frontal o trasera de tu teléfono como una cámara web V4L2 en Linux (`drsconnect-camera`) para videollamadas, o abre una ventana interactiva con la pantalla de tu teléfono (`drsconnect-cam`).
+- **Estado del dispositivo y batería** — Consulta el estado de conexión y el nivel de batería desde la CLI (`drsconnectd devices`), con un ejemplo opcional de barra/panel para [Eww](https://github.com/elkowar/eww) en [`contrib/eww/`](contrib/eww/README.md).
 
-| Touchpad & keys | System | Optional Eww panel |
+## Capturas de pantalla
+
+| **Touchpad** y teclas | **System** | Panel opcional de Eww |
 |---|---|---|
-| <img src="docs/images/app-touchpad.png" width="240" alt="Touchpad tab with keys panel"> | <img src="docs/images/app-system.png" width="240" alt="System tab"> | <img src="docs/images/eww-panel.png" width="320" alt="Eww panel with phone status and actions"> |
+| <img src="docs/images/app-touchpad.png" width="240" alt="Pestaña Touchpad con panel de teclas"> | <img src="docs/images/app-system.png" width="240" alt="Pestaña System"> | <img src="docs/images/eww-panel.png" width="320" alt="Panel de Eww con el estado del teléfono y acciones"> |
 
-The optional desktop file manager for the phone's storage (`drsconnect-files`):
+El gestor de archivos de escritorio opcional para el almacenamiento del teléfono (`drsconnect-files`):
 
-<img src="docs/images/desktop-files.png" width="640" alt="drsconnect-files window listing /sdcard">
+<img src="docs/images/desktop-files.png" width="640" alt="Ventana de drsconnect-files listando /sdcard">
 
-## Architecture
+## Arquitectura
 
-All `drsconnectd` traffic travels exclusively over your Tailscale network (`tailscale0`), encrypted end-to-end by WireGuard. The Android phone always initiates the connection to the desktop agent.
+Todo el tráfico de `drsconnectd` viaja exclusivamente a través de tu red Tailscale (`tailscale0`), cifrado de extremo a extremo por WireGuard. El teléfono Android siempre inicia la conexión hacia el agente de escritorio.
 
 ```text
   my-phone (Android 8+, 100.x.y.z)             my-laptop (Linux + X11, 100.x.y.z)
@@ -53,32 +55,32 @@ All `drsconnectd` traffic travels exclusively over your Tailscale network (`tail
                                               +----------------------------------------+
 ```
 
-## Requirements
+## Requisitos
 
-### Core (Agent & App)
+### Principales (agente y aplicación)
 
-- **Linux desktop with an X11 session** — `xdotool`, `xclip`, and `notify-send` (`libnotify-bin` / `libnotify`).
-- **Tailscale** — Installed, signed in, and connected to the same tailnet on both `my-laptop` and `my-phone`.
-- **Go** — Go toolchain (to build `drsconnectd` from source).
-- **Android 8.0+ (API 26+)** — Phone running the Tailscale app; JDK 21 and Android SDK (API 35) if building the APK locally.
+- **Escritorio Linux con sesión X11** — `xdotool`, `xclip` y `notify-send` (`libnotify-bin` / `libnotify`).
+- **Tailscale** — Instalado, con sesión iniciada y conectado a la misma tailnet tanto en `my-laptop` como en `my-phone`.
+- **Go** — Toolchain de Go (para compilar `drsconnectd` desde el código fuente).
+- **Android 8.0+ (API 26+)** — Teléfono ejecutando la aplicación de Tailscale; JDK 21 y Android SDK (API 35) si compilas el APK localmente.
 
-### Optional (Camera, Screen Mirroring & ADB File Manager)
+### Opcionales (cámara, espejo de pantalla y gestor de archivos ADB)
 
-- **`adb`** and **`scrcpy`** (v2.0+ required for `--video-source=camera`).
-- **`v4l2loopback`** kernel module (`v4l2loopback-dkms` and `v4l-utils`) for the virtual webcam, plus `ffplay` (`ffmpeg`) for local camera preview.
-- **Python 3 + GTK 3** (`python3-gi`, `gir1.2-gtk-3.0`) for the `drsconnect-files` graphical phone file manager.
+- **`adb`** y **`scrcpy`** (se requiere v2.0+ para `--video-source=camera`).
+- Módulo del kernel **`v4l2loopback`** (`v4l2loopback-dkms` y `v4l-utils`) para la cámara web virtual, además de `ffplay` (`ffmpeg`) para la vista previa local de la cámara.
+- **Python 3 + GTK 3** (`python3-gi`, `gir1.2-gtk-3.0`) para el gestor gráfico de archivos del teléfono `drsconnect-files`.
 
-On Debian/Ubuntu, install the desktop runtime dependencies with:
+En Debian/Ubuntu, instala las dependencias de ejecución del escritorio con:
 
 ```sh
 sudo apt install xdotool xclip libnotify-bin
 ```
 
-## Step-by-Step Installation
+## Instalación paso a paso
 
-### 1. Build and install on Linux (`my-laptop`)
+### 1. Compilar e instalar en Linux (`my-laptop`)
 
-Using `make` (installs binaries to `~/.local/bin` and the systemd user unit to `~/.config/systemd/user/drsconnectd.service`, without `sudo`):
+Usando `make` (instala los binarios en `~/.local/bin` y la unidad de usuario de systemd en `~/.config/systemd/user/drsconnectd.service`, sin `sudo`):
 
 ```sh
 git clone https://github.com/tonyslabs/drsconnect.git
@@ -86,10 +88,10 @@ cd drsconnect
 make install
 ```
 
-Make sure `~/.local/bin` is on your `PATH`.
+Asegúrate de que `~/.local/bin` esté en tu `PATH`.
 
 <details>
-<summary>Manual build & systemd setup (without Make)</summary>
+<summary>Compilación manual y configuración de systemd (sin Make)</summary>
 
 ```sh
 cd agent
@@ -103,39 +105,39 @@ install -m 0644 packaging/systemd/drsconnectd.service ~/.config/systemd/user/drs
 systemctl --user daemon-reload
 ```
 
-Verify `Environment=DISPLAY=:0` and `Environment=XAUTHORITY=%h/.Xauthority` in `~/.config/systemd/user/drsconnectd.service` match your X11 session.
+Verifica que `Environment=DISPLAY=:0` y `Environment=XAUTHORITY=%h/.Xauthority` en `~/.config/systemd/user/drsconnectd.service` coincidan con tu sesión X11.
 </details>
 
-### 2. Allow your phone's Tailscale hostname
+### 2. Autorizar el nombre de host de Tailscale de tu teléfono
 
-`drsconnectd` refuses to start while `allowed_nodes` is empty. Find your phone's Tailscale hostname (the first label shown in `tailscale status`, e.g. `my-phone`) and authorize it:
+`drsconnectd` se niega a iniciar mientras `allowed_nodes` esté vacío. Busca el nombre de host de Tailscale de tu teléfono (la primera etiqueta mostrada en `tailscale status`, p. ej. `my-phone`) y autorízalo:
 
 ```sh
 drsconnectd allow my-phone
 ```
 
-You can inspect or update the allowlist at any time:
+Puedes consultar o actualizar la lista de permitidos en cualquier momento:
 
 ```sh
 drsconnectd allow --list
 drsconnectd allow --remove my-phone
 ```
 
-### 3. Enable and start the user systemd service
+### 3. Habilitar e iniciar el servicio de usuario de systemd
 
 ```sh
 systemctl --user enable --now drsconnectd
 ```
 
-Check that it bound to your `tailscale0` IPv4 address:
+Comprueba que se haya asociado a la dirección IPv4 de tu interfaz `tailscale0`:
 
 ```sh
 journalctl --user -u drsconnectd -n 20
 ```
 
-### 4. Build and install the Android APK (`my-phone`)
+### 4. Compilar e instalar el APK de Android (`my-phone`)
 
-Build the debug APK and install it over USB with `adb` (or copy `app-debug.apk` to your phone):
+Compila el APK de depuración e instálalo por USB con `adb` (o copia `app-debug.apk` a tu teléfono):
 
 ```sh
 cd android
@@ -143,65 +145,65 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 5. Pair the phone with your computer
+### 5. Emparejar el teléfono con tu computadora
 
-1. Make sure Tailscale is connected on both `my-laptop` and `my-phone`.
-2. On `my-laptop`, generate a single-use 6-digit pairing code (valid for 120 seconds):
+1. Asegúrate de que Tailscale esté conectado tanto en `my-laptop` como en `my-phone`.
+2. En `my-laptop`, genera un código de emparejamiento de 6 dígitos de un solo uso (válido por 120 segundos):
    ```sh
    drsconnectd pair
    # Code: 482917  (valid for 120 s, single use)
    # Agent: 100.x.y.z:7474
    ```
-3. Open **drsconnect** on `my-phone`. In the **Nodes** tab, enter the `IP:port` printed by `drsconnectd pair` (for example `100.x.y.z:7474`) and the 6-digit code, then tap **Pair**.
-4. Open the **System** tab in the app and grant:
-   - **Notification access** — Required so Android lets drsconnect read and mirror incoming notifications.
-   - **Unrestricted battery** — Prevents Android OEM power managers from killing the persistent WebSocket connection in the background.
-   - **drsconnect alerts** (Android 13+) — Shows transfer progress and connection status notifications.
+3. Abre **drsconnect** en `my-phone`. En la pestaña **Nodes**, ingresa el `IP:port` mostrado por `drsconnectd pair` (por ejemplo `100.x.y.z:7474`) y el código de 6 dígitos, y luego toca **Pair**.
+4. Abre la pestaña **System** en la aplicación y concede:
+   - **Notification access** — Necesario para que Android permita a drsconnect leer y reflejar las notificaciones entrantes.
+   - **Unrestricted battery** — Evita que los gestores de energía del fabricante en Android cierren la conexión WebSocket persistente en segundo plano.
+   - **drsconnect alerts** (Android 13+) — Muestra notificaciones de progreso de transferencia y estado de conexión.
 
-## Usage
+## Uso
 
-### Clipboard (Phone → Computer)
+### Portapapeles (teléfono → computadora)
 
-Edit your Android Quick Settings panel and drag the **Clipboard** tile (`drsconnect`) into your active tiles. Tapping the tile briefly brings `drsconnect` to the foreground (required by Android 10+ clipboard restrictions), reads the current text clipboard (up to 32 KiB), and copies it to both the `clipboard` (`Ctrl+V`) and `primary` (middle-click) selections on `my-laptop`.
+Edita el panel de Configuración rápida de Android y arrastra el mosaico **Clipboard** (`drsconnect`) a tus mosaicos activos. Al tocar el mosaico, `drsconnect` pasa brevemente al primer plano (requerido por las restricciones del portapapeles de Android 10+), lee el texto actual del portapapeles (hasta 32 KiB) y lo copia tanto en la selección `clipboard` (`Ctrl+V`) como en `primary` (clic central) de `my-laptop`.
 
-### File Sharing
+### Compartir archivos
 
-- **Phone → Computer:** Select one or more files in any Android app, tap **Share**, and choose **drsconnect**. Files are uploaded to `~/Downloads/drsconnect/` (up to 2 GiB per file, SHA-256 verified, never overwriting existing files — duplicates get ` (1)`, ` (2)`, etc.) and trigger a desktop notification.
-- **Computer → Phone:** Offer any regular file (up to 2 GiB) from your terminal:
+- **Teléfono → Computadora:** Selecciona uno o varios archivos en cualquier aplicación de Android, toca **Share** y elige **drsconnect**. Los archivos se suben a `~/Downloads/drsconnect/` (hasta 2 GiB por archivo, verificados con SHA-256, sin sobrescribir archivos existentes — los duplicados reciben ` (1)`, ` (2)`, etc.) y generan una notificación en el escritorio.
+- **Computadora → Teléfono:** Envía cualquier archivo regular (de hasta 2 GiB) desde tu terminal:
   ```sh
   drsconnectd send ~/Pictures/photo.jpg
   ```
-  The phone downloads it automatically into `Download/drsconnect/`, verifies its SHA-256 digest, and posts a notification.
-- **ADB File Browser (optional):** Launch `drsconnect-files` on your Linux desktop for a full GTK3 dual-direction file manager over `/sdcard` (supports drag-and-drop uploads, batch downloads, folder creation, rename, and delete over USB or wireless ADB).
+  El teléfono lo descarga automáticamente en `Download/drsconnect/`, verifica su resumen SHA-256 y muestra una notificación.
+- **Explorador de archivos ADB (opcional):** Ejecuta `drsconnect-files` en tu escritorio Linux para abrir un gestor de archivos bidireccional completo en GTK3 sobre `/sdcard` (admite subida mediante arrastrar y soltar, descargas por lotes, creación de carpetas, renombrado y eliminación por USB o ADB inalámbrico).
 
-### Notification Mirroring
+### Espejo de notificaciones
 
-Once **Notification access** is enabled in the **System** tab, notifications posted on `my-phone` appear on `my-laptop` via `notify-send`. Dismissing a notification on the phone closes the matching desktop notification. To silence specific chatty apps, open **System → Muted apps → Edit** and add their Android package names (e.g. `com.example.app`).
+Una vez habilitado **Notification access** en la pestaña **System**, las notificaciones publicadas en `my-phone` aparecen en `my-laptop` mediante `notify-send`. Descartar una notificación en el teléfono cierra la notificación correspondiente en el escritorio. Para silenciar aplicaciones específicas con muchas notificaciones, abre **System → Muted apps → Edit** y añade sus nombres de paquete de Android (p. ej. `com.example.app`).
 
-### Touchpad & Remote Keyboard
+### Touchpad y teclado remotos
 
-Open the **Touchpad** tab in the Android app:
+Abre la pestaña **Touchpad** en la aplicación de Android:
 
-- **Move cursor:** Drag with one finger.
-- **Left click:** Single-finger tap.
-- **Right click:** Two-finger tap.
-- **Drag and drop:** Double-tap and hold/drag on the second tap.
-- **Scroll:** Two-finger vertical or horizontal drag.
-- **Special keys & shortcuts:** Switch between **Keys** (`Esc`, `Tab`, sticky `Ctrl`/`Alt`/`Super`/`Shift`, `Del`, `PrtSc`, `Home`, `End`, `PgUp`, `PgDn`), **F1–F12**, **Shortcuts** (`Copy`, `Paste`, `Cut`, `Undo`, `Redo`, `Find`, `Save`, `Alt+Tab`, etc.), and **Media** (playback, volume, brightness).
-- **Type text:** Enter text (up to 256 characters) in the bottom field and tap **Send** to type it into the focused window on `my-laptop`.
+- **Mover el cursor:** Arrastra con un dedo.
+- **Clic izquierdo:** Toque con un dedo.
+- **Clic derecho:** Toque con dos dedos.
+- **Arrastrar y soltar:** Doble toque manteniendo presionado y arrastrando en el segundo toque.
+- **Desplazamiento:** Arrastra con dos dedos en vertical u horizontal.
+- **Teclas especiales y atajos:** Alterna entre **Keys** (`Esc`, `Tab`, modificadores fijos `Ctrl`/`Alt`/`Super`/`Shift`, `Del`, `PrtSc`, `Home`, `End`, `PgUp`, `PgDn`), **F1–F12**, **Shortcuts** (`Copy`, `Paste`, `Cut`, `Undo`, `Redo`, `Find`, `Save`, `Alt+Tab`, etc.) y **Media** (reproducción, volumen, brillo).
+- **Escribir texto:** Ingresa texto (hasta 256 caracteres) en el campo inferior y toca **Send** para escribirlo en la ventana activa de `my-laptop`.
 
-### Ring Your Phone
+### Hacer sonar tu teléfono
 
 ```sh
 drsconnectd ring        # start ringing at maximum alarm volume
 drsconnectd ring off    # stop ringing
 ```
 
-You can also tap **Silence** in the **System** tab on the phone.
+También puedes tocar **Silence** en la pestaña **System** del teléfono.
 
-### Phone Camera & Screen Mirroring
+### Cámara del teléfono y espejo de pantalla
 
-`drsconnect-cam` uses `scrcpy` and `adb` (over USB or Tailscale TCP) to turn your phone into a Linux V4L2 webcam or mirror its screen. See [`scripts/README.md`](scripts/README.md) for full configuration (`~/.config/drsconnect/phone.conf`, wireless ADB, and persistent kernel module setup).
+`drsconnect-cam` utiliza `scrcpy` y `adb` (por USB o TCP sobre Tailscale) para convertir tu teléfono en una cámara web V4L2 en Linux o reflejar su pantalla. Consulta [`scripts/README.md`](scripts/README.md) para ver la configuración completa (`~/.config/drsconnect/phone.conf`, ADB inalámbrico y configuración persistente del módulo del kernel).
 
 ```sh
 # Load the virtual V4L2 camera device once (requires root)
@@ -219,7 +221,7 @@ drsconnect-cam screen
 drsconnect-cam screen-stop
 ```
 
-### Managing Paired Devices
+### Gestión de dispositivos emparejados
 
 ```sh
 drsconnectd devices           # list paired devices, online state, and battery %
@@ -227,47 +229,47 @@ drsconnectd revoke my-phone   # delete token and immediately close active sessio
 drsconnectd version           # print agent version
 ```
 
-## Security Model
+## Modelo de seguridad
 
-- **Tailscale-only network binding:** `drsconnectd` binds strictly to the IPv4 address of `tailscale0` (port `7474` by default) and rejects unspecified addresses (`0.0.0.0` or `::`). On Android, the app only connects to Tailscale CGNAT addresses (`100.64.0.0/10`) or MagicDNS names (`*.ts.net`). WireGuard encrypts all traffic in transit.
-- **Two-layer fail-closed authentication:**
-  1. **Node identity (Layer 1):** For every HTTP request and WebSocket upgrade, `drsconnectd` queries Tailscale's LocalAPI (`WhoIs` via `/var/run/tailscale/tailscaled.sock`) using the real TCP `RemoteAddr` (never HTTP headers). If the peer's Tailscale hostname is not in `allowed_nodes`, the request is rejected with `403 Forbidden`.
-  2. **Device token (Layer 2):** Pairing uses a 6-digit single-use CSPRNG code valid for 120 seconds; 5 failed attempts lock pairing until a new code is requested locally. Successful pairing issues a 256-bit Bearer token. The server stores only `sha256(token)` in `~/.config/drsconnect/devices.json` (`0600`) and compares hashes in constant time. The Android app encrypts the token at rest using AES-GCM backed by the Android Keystore.
-- **Local admin socket:** CLI commands (`pair`, `revoke`, `ring`, `send`, `devices`) talk to the running daemon over `~/.config/drsconnect/admin.sock` created with `0600` permissions inside `~/.config/drsconnect` (`0700`).
-- **No shell execution & strict key whitelist:** Desktop actions invoke `xdotool`, `xclip`, and `notify-send` directly via `exec.Command` with fixed argument arrays—never through `sh -c`. `key.press` only accepts an explicit whitelist of navigation, function, and media keys (or single alphanumeric keys combined with modifiers), and explicitly rejects `ctrl+alt` combinations (preventing `Ctrl+Alt+F1..F12` VT switching or `Ctrl+Alt+Del`).
-- **Resource limits & privacy-preserving logs:** WebSocket frames are capped at 64 KiB, `clipboard.push` at 32 KiB, `text.type` at 256 characters, `pointer.move` deltas at ±200 px and 120 messages/s, and file transfers at 2 GiB (max 4 concurrent uploads). Sockets sending >20 invalid frames per minute are disconnected. Logs never record clipboard contents, notification text, or tokens.
+- **Asociación de red exclusiva a Tailscale:** `drsconnectd` escucha estrictamente en la dirección IPv4 de `tailscale0` (puerto `7474` por defecto) y rechaza direcciones no especificadas (`0.0.0.0` o `::`). En Android, la aplicación solo se conecta a direcciones CGNAT de Tailscale (`100.64.0.0/10`) o nombres MagicDNS (`*.ts.net`). WireGuard cifra todo el tráfico en tránsito.
+- **Autenticación de dos capas con fallo seguro (*fail-closed*):**
+  1. **Identidad de nodo (Capa 1):** En cada solicitud HTTP y actualización a WebSocket, `drsconnectd` consulta la LocalAPI de Tailscale (`WhoIs` mediante `/var/run/tailscale/tailscaled.sock`) usando el `RemoteAddr` TCP real (nunca cabeceras HTTP). Si el nombre de host de Tailscale del par no está en `allowed_nodes`, la solicitud se rechaza con `403 Forbidden`.
+  2. **Token de dispositivo (Capa 2):** El emparejamiento utiliza un código CSPRNG de 6 dígitos de un solo uso válido durante 120 segundos; 5 intentos fallidos bloquean el emparejamiento hasta que se solicite localmente un código nuevo. Un emparejamiento exitoso emite un token Bearer de 256 bits. El servidor almacena únicamente `sha256(token)` en `~/.config/drsconnect/devices.json` (`0600`) y compara los hashes en tiempo constante. La aplicación de Android cifra el token en reposo usando AES-GCM respaldado por Android Keystore.
+- **Socket de administración local:** Los comandos de la CLI (`pair`, `revoke`, `ring`, `send`, `devices`) se comunican con el demonio en ejecución a través de `~/.config/drsconnect/admin.sock`, creado con permisos `0600` dentro de `~/.config/drsconnect` (`0700`).
+- **Sin ejecución de shell y lista blanca estricta de teclas:** Las acciones de escritorio invocan `xdotool`, `xclip` y `notify-send` directamente mediante `exec.Command` con arreglos fijos de argumentos, nunca a través de `sh -c`. `key.press` solo acepta una lista blanca explícita de teclas de navegación, función y multimedia (o teclas alfanuméricas individuales combinadas con modificadores), y rechaza explícitamente combinaciones `ctrl+alt` (evitando el cambio de terminal virtual con `Ctrl+Alt+F1..F12` o `Ctrl+Alt+Del`).
+- **Límites de recursos y registros respetuosos con la privacidad:** Las tramas WebSocket están limitadas a 64 KiB, `clipboard.push` a 32 KiB, `text.type` a 256 caracteres, los deltas de `pointer.move` a ±200 px y 120 mensajes/s, y las transferencias de archivos a 2 GiB (máximo 4 subidas simultáneas). Los sockets que envían más de 20 tramas inválidas por minuto se desconectan. Los registros nunca guardan el contenido del portapapeles, el texto de las notificaciones ni los tokens.
 
-See [`SECURITY.md`](SECURITY.md) for the full threat model and vulnerability reporting instructions, and [`docs/PROTOCOL.md`](docs/PROTOCOL.md) for the wire specification.
+Consulta [`SECURITY.md`](SECURITY.md) para ver el modelo de amenazas completo y las instrucciones de reporte de vulnerabilidades, y [`docs/PROTOCOL.md`](docs/PROTOCOL.md) para la especificación del protocolo.
 
-## Troubleshooting
+## Solución de problemas
 
-- **`allowed_nodes is empty` on startup:** Run `drsconnectd allow my-phone` (using your phone's Tailscale machine name, lowercase) before starting `drsconnectd`. If `drsconnectd` was already running when you changed `allowed_nodes`, restart it with `systemctl --user restart drsconnectd`.
-- **`tailscale0 interface not found`:** Ensure `tailscaled` is running and connected (`tailscale status` and `tailscale ip -4`). When run via systemd, `drsconnectd.service` automatically retries every 5 seconds until `tailscale0` has an IPv4 address.
-- **Phone gets `This phone is not allowed` (`403`) when pairing:** Check `tailscale status` on `my-laptop` to confirm the phone's exact hostname (first DNS label), add it with `drsconnectd allow <hostname>`, and restart `drsconnectd`.
-- **Touchpad, clipboard, or notifications do nothing on Linux:** Verify you are running an **X11** session (`echo $XDG_SESSION_TYPE` outputs `x11`), `xdotool`, `xclip`, and `notify-send` are installed, and `DISPLAY` / `XAUTHORITY` in `~/.config/systemd/user/drsconnectd.service` match your active session.
-- **Phone disconnects when the screen is off:** Enable **Unrestricted battery** in the app's **System** tab, and disable any vendor-specific background sleep limits (for example, Samsung *Settings → Battery → Background usage limits → Never auto sleeping apps*) for both **drsconnect** and **Tailscale**.
-- **`drsconnect-camera` not found:** Run `drsconnect-cam doctor` and load `v4l2loopback` with `card_label=drsconnect-camera` (see [`scripts/README.md`](scripts/README.md)).
-- **Wireless camera / screen mirroring stops working after rebooting the phone:** Android disables TCP/IP ADB on every reboot. Reconnect the USB cable once and run `adb tcpip 5555`.
+- **`allowed_nodes is empty` al iniciar:** Ejecuta `drsconnectd allow my-phone` (usando el nombre de máquina de tu teléfono en Tailscale, en minúsculas) antes de iniciar `drsconnectd`. Si `drsconnectd` ya estaba en ejecución cuando modificaste `allowed_nodes`, reinícialo con `systemctl --user restart drsconnectd`.
+- **`tailscale0 interface not found`:** Asegúrate de que `tailscaled` esté en ejecución y conectado (`tailscale status` y `tailscale ip -4`). Cuando se ejecuta mediante systemd, `drsconnectd.service` reintenta automáticamente cada 5 segundos hasta que `tailscale0` tenga una dirección IPv4.
+- **El teléfono recibe `This phone is not allowed` (`403`) al emparejar:** Revisa `tailscale status` en `my-laptop` para confirmar el nombre de host exacto del teléfono (primera etiqueta DNS), añádelo con `drsconnectd allow <hostname>` y reinicia `drsconnectd`.
+- **El touchpad, el portapapeles o las notificaciones no hacen nada en Linux:** Verifica que estés ejecutando una sesión **X11** (`echo $XDG_SESSION_TYPE` devuelve `x11`), que `xdotool`, `xclip` y `notify-send` estén instalados, y que `DISPLAY` / `XAUTHORITY` en `~/.config/systemd/user/drsconnectd.service` coincidan con tu sesión activa.
+- **El teléfono se desconecta cuando se apaga la pantalla:** Activa **Unrestricted battery** en la pestaña **System** de la aplicación y desactiva cualquier límite de suspensión en segundo plano específico del fabricante (por ejemplo, en Samsung: *Settings → Battery → Background usage limits → Never auto sleeping apps*) tanto para **drsconnect** como para **Tailscale**.
+- **No se encuentra `drsconnect-camera`:** Ejecuta `drsconnect-cam doctor` y carga `v4l2loopback` con `card_label=drsconnect-camera` (consulta [`scripts/README.md`](scripts/README.md)).
+- **La cámara inalámbrica o el espejo de pantalla dejan de funcionar tras reiniciar el teléfono:** Android desactiva ADB por TCP/IP en cada reinicio. Vuelve a conectar el cable USB una vez y ejecuta `adb tcpip 5555`.
 
-## Status & Limitations
+## Estado y limitaciones
 
-`drsconnect` is early-stage software (`v0.1.0`). Please keep these current limitations in mind:
+`drsconnect` es software en etapa temprana (`v0.1.0`). Ten en cuenta las siguientes limitaciones actuales:
 
-- **X11 only:** Input injection (`xdotool`) and clipboard integration (`xclip`) require X11 on Linux. Wayland compositors are not supported.
-- **Manual Android notification access:** Android does not allow apps to request Notification Listener access via an in-app runtime prompt; you must toggle it manually in Android System Settings (reachable from the **System** tab).
-- **ADB over TCP resets on phone reboot:** Wireless webcam, screen mirroring, and `drsconnect-files` over Tailscale rely on `adb tcpip 5555`, which Android resets every time the phone restarts.
-- **Debug APK only for now:** Prebuilt signed release APKs are not published yet; build and install the debug APK from `android/` with Gradle.
-- **One-way clipboard in v1:** Clipboard sync currently pushes from Android to Linux (`clipboard.set` from desktop to phone is reserved in the protocol for a future release).
+- **Solo X11:** La inyección de entrada (`xdotool`) y la integración del portapapeles (`xclip`) requieren X11 en Linux. Los compositores Wayland no están soportados.
+- **Acceso manual a notificaciones en Android:** Android no permite que las aplicaciones soliciten acceso al servicio de escucha de notificaciones mediante un diálogo en tiempo de ejecución dentro de la app; debes activarlo manualmente en la configuración del sistema de Android (accesible desde la pestaña **System**).
+- **ADB sobre TCP se restablece al reiniciar el teléfono:** La cámara web inalámbrica, el espejo de pantalla y `drsconnect-files` sobre Tailscale dependen de `adb tcpip 5555`, que Android desactiva cada vez que el teléfono se reinicia.
+- **Solo APK de depuración por ahora:** Aún no se publican APKs de versión firmados precompilados; compila e instala el APK de depuración desde `android/` con Gradle.
+- **Portapapeles unidireccional en v1:** Actualmente la sincronización del portapapeles envía desde Android hacia Linux (`clipboard.set` del escritorio al teléfono está reservado en el protocolo para una versión futura).
 
-## Documentation
+## Documentación
 
-- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — HTTP, WebSocket, and admin socket wire specification.
-- [`agent/README.md`](agent/README.md) — Go daemon (`drsconnectd`) build, CLI, and configuration reference.
-- [`android/README.md`](android/README.md) — Android client build, install, and setup guide.
-- [`scripts/README.md`](scripts/README.md) — `drsconnect-cam`, `drsconnect-files`, `phone.conf`, and `v4l2loopback` setup.
-- [`contrib/eww/README.md`](contrib/eww/README.md) — Optional Eww desktop panel integration.
-- [`SECURITY.md`](SECURITY.md) — Vulnerability disclosure policy and threat model.
+- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — Especificación del protocolo para HTTP, WebSocket y el socket de administración.
+- [`agent/README.md`](agent/README.md) — Referencia de compilación, CLI y configuración del demonio en Go (`drsconnectd`).
+- [`android/README.md`](android/README.md) — Guía de compilación, instalación y configuración del cliente Android.
+- [`scripts/README.md`](scripts/README.md) — Configuración de `drsconnect-cam`, `drsconnect-files`, `phone.conf` y `v4l2loopback`.
+- [`contrib/eww/README.md`](contrib/eww/README.md) — Integración opcional con el panel de escritorio Eww.
+- [`SECURITY.md`](SECURITY.md) — Política de divulgación de vulnerabilidades y modelo de amenazas.
 
-## License
+## Licencia
 
-Released under the [MIT License](LICENSE). Copyright (c) 2026 tonyslabs.
+Publicado bajo la [Licencia MIT](LICENSE). Copyright (c) 2026 tonyslabs.
