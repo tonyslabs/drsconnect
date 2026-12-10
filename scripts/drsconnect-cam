@@ -75,15 +75,20 @@ Legacy aliases: DRSCONNECT_CAM_SERIAL, DRSCONNECT_CAM_WIFI.
 HELP
 }
 
+# scrcpy writes to the "raw" loopback when there are two devices (drsconnect-camera-raw feeds the desktop
+# corrector, which republishes the corrected stream as "drsconnect-camera"); with a single device it is
+# the legacy "drsconnect-camera".
 find_video() {
-    local name
-    for name in /sys/class/video4linux/*/name; do
-        [[ -r $name ]] || continue
-        if [[ $(<"$name") == drsconnect-camera ]]; then
-            name=${name%/name}
-            printf '/dev/%s\n' "${name##*/}"
-            return 0
-        fi
+    local label name
+    for label in drsconnect-camera-raw drsconnect-camera; do
+        for name in /sys/class/video4linux/*/name; do
+            [[ -r $name ]] || continue
+            if [[ $(<"$name") == "$label" ]]; then
+                name=${name%/name}
+                printf '/dev/%s\n' "${name##*/}"
+                return 0
+            fi
+        done
     done
     return 1
 }
@@ -296,15 +301,22 @@ screen_start() {
     local spid=$!
     printf '%s\n' "$spid" > "$SCREEN_PID_FILE"
     if (( bspwm )) && [[ -n ${w:-} ]] && command -v xdotool >/dev/null 2>&1; then
-        ( for _ in $(seq 1 60); do
+        ( # The one-shot bspwm rule hides the node when scrcpy maps its window (on the first frame, which can
+          # take seconds). Keep unhiding/fitting it until it is actually visible, not just once.
+          done_ok=0
+          for _ in $(seq 1 150); do
               id=$(xdotool search --pid "$spid" --name 'drsconnect' 2>/dev/null | head -1 || true)
-              if [[ -n $id ]]; then
-                  sleep 1.5   # let the first frame and scrcpy's own re-layout pass
-                  xdotool windowsize "$id" "$w" "$h" || true; xdotool windowmove "$id" "$x" "$y" || true
-                  bspc node "$id" -g hidden=off 2>/dev/null || true
-                  break
+              if [[ -n $id ]] && bspc query -N -n "$id" >/dev/null 2>&1; then
+                  if [[ -n $(bspc query -N -n "$id.hidden" 2>/dev/null) ]]; then
+                      sleep 1.5   # let the first frame and scrcpy's own re-layout pass
+                      xdotool windowsize "$id" "$w" "$h" || true; xdotool windowmove "$id" "$x" "$y" || true
+                      bspc node "$id" -g hidden=off 2>/dev/null || true
+                      done_ok=1
+                  elif (( done_ok )); then
+                      break
+                  fi
               fi
-              sleep 0.2
+              sleep 0.3
           done ) >/dev/null 2>&1 &
     fi
     printf 'Screen window opened (PID %s); log: %s\n' "$spid" "${LOG_FILE%/*}/screen.log"
@@ -327,6 +339,11 @@ case ${1:---help} in
     stop)
         [[ $# == 1 ]] || { printf 'Error: stop takes no arguments.\n' >&2; exit 1; }
         if running; then kill "$RUNNING_PID"; printf 'Camera stopped.\n'; else printf 'The camera is already stopped.\n'; fi
+        # The desktop app's corrector ffmpeg (raw -> corrected virtual camera) must not outlive the camera.
+        if pkill -f '^ffmpeg .*-vf .*hflip,scale=-2:720.*-f v4l2' 2>/dev/null; then
+            sleep 0.5   # blocked on a dead v4l2 device it ignores SIGTERM
+            pkill -KILL -f '^ffmpeg .*-vf .*hflip,scale=-2:720.*-f v4l2' 2>/dev/null || true
+        fi
         rm -f -- "$PID_FILE" ;;
     status)
         [[ $# == 1 ]] || { printf 'Error: status takes no arguments.\n' >&2; exit 1; }

@@ -1,0 +1,9 @@
+[Unit]
+Description=drsconnect: mantener ADB inalámbrico con el teléfono (Tailscale)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/projects/drsconnect/scripts/drsconnect-adb --quiet
+TimeoutStartSec=180
+NoNewPrivileges=yes

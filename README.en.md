@@ -207,7 +207,7 @@ You can also tap **Silence** in the **System** tab on the phone.
 
 ```sh
 # Load the virtual V4L2 camera device once (requires root)
-sudo modprobe v4l2loopback devices=1 exclusive_caps=1 card_label=drsconnect-camera video_nr=10
+sudo modprobe v4l2loopback devices=2 exclusive_caps=1,1 card_label=drsconnect-camera-raw,drsconnect-camera video_nr=10,11
 
 # Check dependencies and start the virtual webcam
 drsconnect-cam doctor

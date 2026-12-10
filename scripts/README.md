@@ -64,8 +64,8 @@ To use `drsconnect-cam` and `drsconnect-files` without a USB cable:
 # Install module and V4L2 utilities (Debian/Ubuntu)
 sudo apt install v4l2loopback-dkms v4l-utils linux-headers-$(uname -r)
 
-# Load immediately for the current boot (creates /dev/video10 as "drsconnect-camera")
-sudo modprobe v4l2loopback devices=1 exclusive_caps=1 card_label=drsconnect-camera video_nr=10
+# Load immediately for the current boot (creates /dev/video10 "drsconnect-camera-raw", which scrcpy feeds, and /dev/video11 "drsconnect-camera", the corrected stream apps should use; the desktop app produces video11. With a single device the old layout still works but the stream arrives mirrored)
+sudo modprobe v4l2loopback devices=2 exclusive_caps=1,1 card_label=drsconnect-camera-raw,drsconnect-camera video_nr=10,11
 ```
 
 ### Making `v4l2loopback` Persistent Across Reboots
@@ -85,7 +85,7 @@ Equivalent file contents if creating them manually:
   ```
 - `/etc/modprobe.d/drsconnect-v4l2loopback.conf`:
   ```text
-  options v4l2loopback devices=1 exclusive_caps=1 card_label=drsconnect-camera video_nr=10
+  options v4l2loopback devices=2 exclusive_caps=1,1 card_label=drsconnect-camera-raw,drsconnect-camera video_nr=10,11
   ```
 
 ## Using `drsconnect-cam`

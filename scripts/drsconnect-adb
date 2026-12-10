@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""drsconnect-adb: mantiene la conexión ADB inalámbrica con el teléfono por Tailscale.
+
+Un teléfono sin root pierde `adb tcpip 5555` al reiniciar; la "depuración inalámbrica" de
+Android 11+ sí se reactiva sola, pero con un puerto aleatorio. Este script:
+  1. si el teléfono ya está conectado, no hace nada;
+  2. prueba host:5555;
+  3. si falla, busca el puerto de depuración inalámbrica (30000-49999) en la IP del teléfono,
+     conecta, y ejecuta `adb tcpip 5555` para volver al puerto fijo que usan los scripts.
+El host sale de DRSCONNECT_WIFI (host:puerto) en ~/.config/drsconnect/phone.conf.
+Uso: drsconnect-adb [--quiet]   (sin sudo, sin shell; solo llama a adb con argumentos fijos)
+"""
+import asyncio
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+CONF = Path(os.environ.get("DRSCONNECT_CONFIG") or
+            Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "drsconnect" / "phone.conf")
+QUIET = "--quiet" in sys.argv
+
+
+def log(msg):
+    if not QUIET:
+        print(msg, flush=True)
+
+
+def conf():
+    out = {}
+    try:
+        for line in CONF.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip("'\"")
+    except OSError:
+        pass
+    return {**out, **{k: v for k, v in os.environ.items() if k.startswith("DRSCONNECT_")}}
+
+
+C = conf()
+ADB = C.get("DRSCONNECT_ADB") or shutil.which("adb") or "adb"
+WIFI = C.get("DRSCONNECT_WIFI") or C.get("DRSCONNECT_CAM_WIFI") or ""
+if ":" not in WIFI:
+    sys.exit("DRSCONNECT_WIFI (host:puerto) no está definido en " + str(CONF))
+HOST, FIXED = WIFI.rsplit(":", 1)
+
+
+def adb(*args, timeout=10):
+    try:
+        r = subprocess.run([ADB, *args], capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def connected(serial=None):
+    _, out = adb("devices")
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device" and (parts[0] == serial if serial else parts[0].startswith(HOST + ":")):
+            return parts[0]
+    return None
+
+
+async def open_ports(host):
+    found, sem = [], asyncio.Semaphore(600)
+
+    async def probe(p):
+        async with sem:
+            try:
+                _, w = await asyncio.wait_for(asyncio.open_connection(host, p), 1.5)
+                found.append(p)
+                w.close()
+            except (OSError, asyncio.TimeoutError):
+                pass
+    await asyncio.gather(*(probe(p) for p in range(30000, 50000)))
+    return sorted(found)
+
+
+def main():
+    if connected():
+        log("ya conectado")
+        return 0
+    adb("connect", f"{HOST}:{FIXED}", timeout=8)
+    if connected(f"{HOST}:{FIXED}"):
+        log(f"conectado en {HOST}:{FIXED}")
+        return 0
+    log("puerto fijo cerrado; buscando depuración inalámbrica…")
+    for port in asyncio.run(open_ports(HOST)):
+        adb("connect", f"{HOST}:{port}", timeout=8)
+        serial = connected(f"{HOST}:{port}")
+        if not serial:
+            adb("disconnect", f"{HOST}:{port}")   # p.ej. el puerto de emparejado, que queda offline
+            continue
+        log(f"depuración inalámbrica en {serial}; fijando {FIXED}")
+        adb("-s", serial, "tcpip", FIXED, timeout=15)
+        adb("disconnect", serial)
+        for _ in range(5):
+            adb("connect", f"{HOST}:{FIXED}", timeout=8)
+            if connected(f"{HOST}:{FIXED}"):
+                log(f"conectado en {HOST}:{FIXED}")
+                return 0
+        return 1
+    log("no encontré ADB en el teléfono (¿depuración inalámbrica desactivada o sin wifi?)")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
