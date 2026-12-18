@@ -26,9 +26,13 @@ The optional desktop file manager for the phone's storage (`drsconnect-files`):
 
 <img src="docs/images/desktop-files.png" width="640" alt="drsconnect-files window listing /sdcard">
 
-The author's desktop panel (QtQuick), showing the phone's status and the camera, mirror, ring and files actions. It is a personal interface that is not part of this repository; everything it shows can be done with `drsconnectd` and the scripts in `scripts/`:
+The desktop panel (QtQuick), showing the phone's status and the camera, mirror, ring and files actions. It lives in [`desktop/`](desktop/README.md) and is optional:
 
 <img src="docs/images/desktop-app.png" width="640" alt="drsconnect desktop panel showing the phone status and actions">
+
+## Desktop panel (optional)
+
+On top of the CLI and scripts, [`desktop/`](desktop/README.md) ships a QtQuick/PySide6 panel for X11 with the phone status, shortcuts to camera, mirror, ring and files, and desktop widgets. Setup and usage are in [`desktop/README.md`](desktop/README.md) (in Spanish).
 
 ## Architecture
 

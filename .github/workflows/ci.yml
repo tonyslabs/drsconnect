@@ -20,6 +20,16 @@ jobs:
       - run: bash -n scripts/drsconnect-cam
       - run: cd scripts && python3 -m unittest discover -s drsconnect_files/tests -t .
 
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n desktop/run.sh
+      - run: pip install -r desktop/requirements.txt
+      - run: python3 -c "import PySide6.QtCore"   # que un fallo de instalación no pase por «tests omitidos»
+      - run: python3 -m py_compile desktop/main.py desktop/backend.py
+      - run: cd desktop && QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests
+
   android:
     runs-on: ubuntu-latest
     steps:

@@ -26,9 +26,13 @@ El gestor de archivos de escritorio opcional para el almacenamiento del teléfon
 
 <img src="docs/images/desktop-files.png" width="640" alt="Ventana de drsconnect-files listando /sdcard">
 
-Panel de escritorio del autor (QtQuick), con el estado del teléfono y las acciones de cámara, espejo, sonar y archivos. Es una interfaz personal que no forma parte de este repositorio; todo lo que muestra se puede hacer con `drsconnectd` y los scripts de `scripts/`:
+Panel de escritorio (QtQuick), con el estado del teléfono y las acciones de cámara, espejo, sonar y archivos. Está en [`desktop/`](desktop/README.md) y es opcional:
 
 <img src="docs/images/desktop-app.png" width="640" alt="Panel de escritorio de drsconnect con el estado del teléfono y las acciones">
+
+## Panel de escritorio (opcional)
+
+Además de la CLI y los scripts, [`desktop/`](desktop/README.md) incluye un panel QtQuick/PySide6 para X11 con el estado del teléfono, accesos a cámara, espejo, sonar y archivos, y widgets de escritorio. Instalación y uso en [`desktop/README.md`](desktop/README.md).
 
 ## Arquitectura
 

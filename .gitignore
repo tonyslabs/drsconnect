@@ -18,5 +18,5 @@ devices.json
 config.local.toml
 phone.conf
 
-# interfaz de escritorio personal del autor (no forma parte del proyecto)
-/desktop/
+
+.venv/
