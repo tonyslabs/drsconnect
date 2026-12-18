@@ -30,7 +30,8 @@ install: agent
 	install -d $(BINDIR) $(UNITDIR)
 	install -m 0755 bin/drsconnectd $(BINDIR)/drsconnectd
 	install -m 0755 scripts/drsconnect-cam $(BINDIR)/drsconnect-cam
-	install -m 0755 scripts/drsconnect-files $(BINDIR)/drsconnect-files
+	install -m 0755 scripts/drsconnect-adb $(BINDIR)/drsconnect-adb
+	install -m 0755 scripts/drsconnect-files $(BINDIR)/drsconnect-files $(BINDIR)/drsconnect-adb
 	cp -r scripts/drsconnect_files $(BINDIR)/
 	install -m 0644 packaging/systemd/drsconnectd.service $(UNITDIR)/drsconnectd.service
 	systemctl --user daemon-reload
@@ -42,7 +43,7 @@ install: agent
 
 uninstall:
 	-systemctl --user disable --now drsconnectd
-	rm -f $(UNITDIR)/drsconnectd.service $(BINDIR)/drsconnectd $(BINDIR)/drsconnect-cam $(BINDIR)/drsconnect-files
+	rm -f $(UNITDIR)/drsconnectd.service $(BINDIR)/drsconnectd $(BINDIR)/drsconnect-cam $(BINDIR)/drsconnect-files $(BINDIR)/drsconnect-adb
 	rm -rf $(BINDIR)/drsconnect_files
 	systemctl --user daemon-reload
 

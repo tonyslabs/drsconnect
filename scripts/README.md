@@ -1,11 +1,13 @@
-# Desktop Scripts (`drsconnect-cam` & `drsconnect-files`)
+# Desktop Scripts (`drsconnect-cam`, `drsconnect-files` & `drsconnect-adb`)
 
 Optional desktop utilities that work alongside `drsconnectd` over USB ADB or wireless ADB over Tailscale:
 
 - **`drsconnect-cam`** — Exposes your Android phone's camera as a Linux V4L2 webcam (`drsconnect-camera`) via `scrcpy` + `v4l2loopback`, and mirrors/controls the phone's screen in a desktop window.
 - **`drsconnect-files`** — GTK3 graphical file manager for your phone's `/sdcard` storage over `adb` (supports drag-and-drop uploads, batch downloads, opening files locally, creating folders, renaming, and deleting).
 
-Neither script ever invokes `sudo`.
+- **`drsconnect-adb`** — Keeps wireless ADB to the phone alive over Tailscale: if the phone rebooted and lost `adb tcpip 5555`, it finds the wireless-debugging port and restores the fixed port. Reads `DRSCONNECT_WIFI` (`host:port`) from `~/.config/drsconnect/phone.conf`; usage `drsconnect-adb [--quiet]`.
+
+None of the scripts ever invokes `sudo`.
 
 ## Requirements
 
