@@ -26,6 +26,10 @@ El gestor de archivos de escritorio opcional para el almacenamiento del teléfon
 
 <img src="docs/images/desktop-files.png" width="640" alt="Ventana de drsconnect-files listando /sdcard">
 
+Panel de escritorio del autor (QtQuick), con el estado del teléfono y las acciones de cámara, espejo, sonar y archivos. Es una interfaz personal que no forma parte de este repositorio; todo lo que muestra se puede hacer con `drsconnectd` y los scripts de `scripts/`:
+
+<img src="docs/images/desktop-app.png" width="640" alt="Panel de escritorio de drsconnect con el estado del teléfono y las acciones">
+
 ## Arquitectura
 
 Todo el tráfico de `drsconnectd` viaja exclusivamente a través de tu red Tailscale (`tailscale0`), cifrado de extremo a extremo por WireGuard. El teléfono Android siempre inicia la conexión hacia el agente de escritorio.

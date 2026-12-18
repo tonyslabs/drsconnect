@@ -26,6 +26,10 @@ The optional desktop file manager for the phone's storage (`drsconnect-files`):
 
 <img src="docs/images/desktop-files.png" width="640" alt="drsconnect-files window listing /sdcard">
 
+The author's desktop panel (QtQuick), showing the phone's status and the camera, mirror, ring and files actions. It is a personal interface that is not part of this repository; everything it shows can be done with `drsconnectd` and the scripts in `scripts/`:
+
+<img src="docs/images/desktop-app.png" width="640" alt="drsconnect desktop panel showing the phone status and actions">
+
 ## Architecture
 
 All `drsconnectd` traffic travels exclusively over your Tailscale network (`tailscale0`), encrypted end-to-end by WireGuard. The Android phone always initiates the connection to the desktop agent.
